@@ -1,0 +1,43 @@
+name: PR Lint Check
+
+on:
+  pull_request:
+    branches: ["main", "develop"]
+
+jobs:
+  lint-check:
+    name: "Lint Check on PR"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Backend deps
+        working-directory: ecommerce_backend
+        run: npm ci
+
+      - name: Lint Backend
+        working-directory: ecommerce_backend
+        run: npm run lint
+
+      - name: Install Frontend deps
+        working-directory: ecommerce_frontend
+        run: npm ci
+
+      - name: Lint Frontend
+        working-directory: ecommerce_frontend
+        run: npm run lint
+
+      - name: Check Prettier formatting (Frontend)
+        working-directory: ecommerce_frontend
+        run: npx prettier --check "src/**/*.{ts,tsx}"
+
+      - name: Check Prettier formatting (Backend)
+        working-directory: ecommerce_backend
+        run: npx prettier --check "src/**/*.ts"
