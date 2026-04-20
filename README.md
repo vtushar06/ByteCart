@@ -123,28 +123,35 @@ npm run lint:fix
 npm run format
 ```
 
-## AWS EC2 Operations
+## AWS ECS & Container Operations
 
-### Initial EC2 Instance Configuration
+The application utilizes Docker inside an AWS Fargate (ECS) cluster for isolated, scalable container deployments. Local orchestration is mapped via `docker-compose.yml`.
+
+### Local Docker Testing
+To boot both containers connected locally:
 ```bash
-ssh -i your-key.pem ubuntu@<EC2_PUBLIC_IP>
-curl -o setup.sh https://raw.githubusercontent.com/vtushar06/ByteCart/main/scripts/setup.sh
-chmod +x setup.sh
-./setup.sh
+docker-compose up --build
 ```
+Ensure you provide a `.env` in the root (matching `.env.sample` fields) or the containers may crash dynamically on boot.
 
-### Automated GitHub Deployment Config
+### Automated GitHub ECR → ECS Deployment Config
+
+The deployment dynamically builds images, tags them per commit, and pushes to AWS ECR. It then injects those images into ECS task definitions.
+
 Required GitHub Actions Repository Secrets:
-- `EC2_HOST`: EC2 Server IP
-- `EC2_USER`: Default `ubuntu`
-- `EC2_SSH_KEY`: Content of the assigned `.pem` key
+- `AWS_ACCESS_KEY_ID`: IAM programmatic access key.
+- `AWS_SECRET_ACCESS_KEY`: IAM programmatic secret constraint.
+- *(Additionally, all Frontend variables mapped in `.env.sample` must be added as GitHub Secrets: e.g. `VITE_FIREBASE_KEY`, `VITE_APP_ID`, etc., because they are executed inside the Docker build process).*
 
 ## CI/CD Pipeline Order of Execution
 
 1. Code Push to `main` branch.
-2. `ci.yml` pipeline triggers.
-3. Both Backend and Frontend dependency installs, lint validations, and test suites are evaluated.
-4. Upon successful CI evaluation, `deploy.yml` pipeline pushes the updated bundles onto EC2 via SSH commands and restarts node services.
+2. `ci.yml` pipeline triggers: Backend/Frontend dependency installs, lint validations, tests.
+3. Upon pass, `.github/workflows/ecs-deploy.yml` triggers.
+4. Docker images build securely integrating frontend variables.
+5. Images deploy onto `bytecart-backend` and `bytecart-frontend` via Amazon ECR.
+6. Amazon ECS tasks are rendered with new SHAs dynamically.
+7. Services automatically reboot replacing old containers with active healthy deployments.
 
 ## License
 

@@ -1,0 +1,120 @@
+name: Deploy to Amazon ECS & ECR
+
+on:
+  push:
+    branches: ["main"]
+
+env:
+  AWS_REGION: us-east-1                   # Set to your AWS region (e.g. us-east-1)
+  ECR_BACKEND_REPO: bytecart-backend      # ECR Repository name for backend
+  ECR_FRONTEND_REPO: bytecart-frontend    # ECR Repository name for frontend
+  ECS_CLUSTER: bytecart-cluster           # ECS Cluster name
+  ECS_SERVICE_FRONTEND: bytecart-frontend-service
+  ECS_SERVICE_BACKEND: bytecart-backend-service
+  ECS_TASK_FRONTEND: bytecart-frontend-task
+  ECS_TASK_BACKEND: bytecart-backend-task
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    # Needs: ci-tests (Uncomment to mandate tests passing before deployment)
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ==============================================================
+      # BACKEND IMAGE BUILD & PUSH
+      # ==============================================================
+      - name: Build, Tag, and Push Backend Image to ECR
+        id: build-backend-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        working-directory: ./ecommerce_backend
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_BACKEND_REPO:$IMAGE_TAG -t $ECR_REGISTRY/$ECR_BACKEND_REPO:latest .
+          docker push -a $ECR_REGISTRY/$ECR_BACKEND_REPO
+          echo "image=$ECR_REGISTRY/$ECR_BACKEND_REPO:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      # Download active Backend Task Definition and update image
+      - name: Download Backend task definition
+        run: |
+          aws ecs describe-task-definition --task-definition ${{ env.ECS_TASK_BACKEND }} \
+          --query taskDefinition > backend-task-definition.json
+
+      - name: Fill in the new image ID in the backend Amazon ECS task definition
+        id: task-def-backend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: backend-task-definition.json
+          container-name: bytecart-backend-container
+          image: ${{ steps.build-backend-image.outputs.image }}
+
+      - name: Deploy backend Amazon ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def-backend.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE_BACKEND }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      # ==============================================================
+      # FRONTEND IMAGE BUILD & PUSH
+      # ==============================================================
+      - name: Build, Tag, and Push Frontend Image to ECR
+        id: build-frontend-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        working-directory: ./ecommerce_frontend
+        run: |
+          # Pass secrets as build-args securely
+          docker build \
+            --build-arg VITE_FIREBASE_KEY=${{ secrets.VITE_FIREBASE_KEY }} \
+            --build-arg VITE_AUTH_DOMAIN=${{ secrets.VITE_AUTH_DOMAIN }} \
+            --build-arg VITE_PROJECT_ID=${{ secrets.VITE_PROJECT_ID }} \
+            --build-arg VITE_STORAGE_BUCKET=${{ secrets.VITE_STORAGE_BUCKET }} \
+            --build-arg VITE_MESSAGING_SENDER_ID=${{ secrets.VITE_MESSAGING_SENDER_ID }} \
+            --build-arg VITE_APP_ID=${{ secrets.VITE_APP_ID }} \
+            --build-arg VITE_MEASUREMENT_ID=${{ secrets.VITE_MEASUREMENT_ID }} \
+            --build-arg VITE_STRIPE_KEY=${{ secrets.VITE_STRIPE_KEY }} \
+            --build-arg VITE_SERVER=${{ secrets.VITE_SERVER }} \
+            -t $ECR_REGISTRY/$ECR_FRONTEND_REPO:$IMAGE_TAG \
+            -t $ECR_REGISTRY/$ECR_FRONTEND_REPO:latest .
+          docker push -a $ECR_REGISTRY/$ECR_FRONTEND_REPO
+          echo "image=$ECR_REGISTRY/$ECR_FRONTEND_REPO:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+      # Download active Frontend Task Definition and update image
+      - name: Download Frontend task definition
+        run: |
+          aws ecs describe-task-definition --task-definition ${{ env.ECS_TASK_FRONTEND }} \
+          --query taskDefinition > frontend-task-definition.json
+
+      - name: Fill in the new image ID in the frontend Amazon ECS task definition
+        id: task-def-frontend
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: frontend-task-definition.json
+          container-name: bytecart-frontend-container
+          image: ${{ steps.build-frontend-image.outputs.image }}
+
+      - name: Deploy frontend Amazon ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def-frontend.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE_FRONTEND }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
