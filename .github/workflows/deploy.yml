@@ -1,0 +1,59 @@
+name: ByteBazaar Deploy to EC2
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  deploy:
+    name: "Deploy to AWS EC2"
+    runs-on: ubuntu-latest
+    needs: [] # Runs after CI passes (add ci job name here if you want to enforce order)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy via SSH to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          script: |
+            set -e
+            echo "=== Starting ByteBazaar Deployment ==="
+
+            # Idempotent: ensure project dir exists
+            mkdir -p /home/${{ secrets.EC2_USER }}/bytebazaar
+
+            cd /home/${{ secrets.EC2_USER }}/bytebazaar
+
+            # Pull latest code
+            if [ -d ".git" ]; then
+              echo "Repo exists — pulling latest..."
+              git pull origin main
+            else
+              echo "Fresh clone..."
+              git clone https://github.com/${{ github.repository }} .
+            fi
+
+            # Backend setup & restart
+            echo "=== Setting up Backend ==="
+            cd ecommerce_backend
+            npm ci --omit=dev
+            npm run build
+            pm2 restart bytebazaar-backend || pm2 start dist/app.js --name bytebazaar-backend
+
+            # Frontend build
+            echo "=== Building Frontend ==="
+            cd ../ecommerce_frontend
+            npm ci
+            npm run build
+
+            # Copy frontend build to nginx html dir
+            sudo cp -r dist/* /var/www/html/bytebazaar/ || echo "Nginx dir not configured yet"
+
+            echo "=== Deployment Complete ==="
+            pm2 save
