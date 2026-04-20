@@ -1,0 +1,20 @@
+{
+  "name": "bytebazaar",
+  "version": "1.0.0",
+  "description": "ByteBazaar — MERN E-Commerce Electronic Shop",
+  "private": true,
+  "scripts": {
+    "dev:backend": "cd ecommerce_backend && npm run dev",
+    "dev:frontend": "cd ecommerce_frontend && npm run dev",
+    "install:all": "npm install --prefix ecommerce_backend && npm install --prefix ecommerce_frontend",
+    "build:all": "npm run build --prefix ecommerce_backend && npm run build --prefix ecommerce_frontend",
+    "test:backend": "npm run test --prefix ecommerce_backend",
+    "test:frontend": "npm run test --prefix ecommerce_frontend",
+    "test:all": "npm run test:backend && npm run test:frontend",
+    "lint:backend": "npm run lint --prefix ecommerce_backend",
+    "lint:frontend": "npm run lint --prefix ecommerce_frontend",
+    "lint:all": "npm run lint:backend && npm run lint:frontend"
+  },
+  "author": "ByteBazaar Team",
+  "license": "ISC"
+}
